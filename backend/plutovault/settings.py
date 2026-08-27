@@ -27,12 +27,13 @@ SECRET_KEY = os.getenv(
     "django-insecure-development-only-change-this",
 )
 
-DEBUG = os.getenv("DEBUG", "True").lower() == "true"
+DEBUG = os.getenv("DEBUG", "False").lower() == "false"
 
 
 ALLOWED_HOSTS = [
     "127.0.0.1",
     "localhost",
+    "plutovault.onrender.com",
 ]
 
 
@@ -81,7 +82,9 @@ MIDDLEWARE = [
 ]
 
 
-
+CSRF_TRUSTED_ORIGINS = [
+    "https://plutovault.onrender.com",
+]
 
 
 # ============================================================
@@ -253,6 +256,7 @@ REST_FRAMEWORK = {
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "https://plutovault.onrender.com",
 ]
 
 CORS_ALLOW_CREDENTIALS = True

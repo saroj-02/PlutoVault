@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-
+FRONTEND_DIR = BASE_DIR.parent / "frontend" / "dist"
 
 # ============================================================
 # ENVIRONMENT VARIABLES
@@ -59,12 +59,18 @@ INSTALLED_APPS = [
 ]
 
 
+STATICFILES_DIRS = [
+    FRONTEND_DIR,
+]
+
 # ============================================================
 # MIDDLEWARE
 # ============================================================
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+
+    "whitenoise.middleware.WhiteNoiseMiddleware",
 
     "corsheaders.middleware.CorsMiddleware",
 
@@ -102,7 +108,7 @@ TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
 
-        "DIRS": [],
+        "DIRS": [FRONTEND_DIR],
 
         "APP_DIRS": True,
 

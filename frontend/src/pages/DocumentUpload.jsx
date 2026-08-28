@@ -111,48 +111,79 @@ const DocumentUpload = () => {
   // =========================================================
 
   const handleUpload = async () => {
-    if (!file) return;
+  if (!file) {
+    setResult({
+      success: false,
+      error: 'Please select a file first.',
+    });
+    return;
+  }
 
-    setUploading(true);
-    setResult(null);
-    setAddResult(null);
-    setSelectedCategory(null);
+  setUploading(true);
+  setResult(null);
+  setAddResult(null);
+  setSelectedCategory(null);
 
-    const formData = new FormData();
-    formData.append('file', file);
+  const formData = new FormData();
+  formData.append('file', file);
 
-    try {
-      const response = await api.post('upload/', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+  try {
+    const response = await api.post('upload/', formData);
 
-      setResult({
-        success: true,
-        text: response.data.extracted_text || '',
-        names: response.data.extracted_names || [],
-        documentId: response.data.document_id || null,
-      });
+    setResult({
+      success: true,
+      text: response.data.extracted_text || '',
+      names: response.data.extracted_names || [],
+      documentId: response.data.document_id || null,
+    });
 
-      setFile(null);
+    setFile(null);
 
-      if (inputRef.current) {
-        inputRef.current.value = '';
-      }
-    } catch (error) {
-      console.error('Document upload error:', error);
-
-      setResult({
-        success: false,
-        error:
-          error.response?.data?.error ||
-          'Upload failed. Please try again.',
-      });
-    } finally {
-      setUploading(false);
+    if (inputRef.current) {
+      inputRef.current.value = '';
     }
-  };
+
+  } catch (error) {
+    console.error('Document upload error:', error);
+
+    console.error('Status:', error.response?.status);
+    console.error('Response:', error.response?.data);
+
+    const data = error.response?.data;
+
+    let message = 'Upload failed. Please try again.';
+
+    if (typeof data === 'string') {
+      message = data;
+    } else if (data?.detail) {
+      message = data.detail;
+    } else if (data?.error) {
+      message = data.error;
+    } else if (data?.file) {
+      message = Array.isArray(data.file)
+        ? data.file.join(', ')
+        : String(data.file);
+    } else if (data) {
+      message = Object.entries(data)
+        .map(([key, value]) => {
+          const text = Array.isArray(value)
+            ? value.join(', ')
+            : String(value);
+
+          return `${key}: ${text}`;
+        })
+        .join(' | ');
+    }
+
+    setResult({
+      success: false,
+      error: message,
+    });
+
+  } finally {
+    setUploading(false);
+  }
+};
 
   // =========================================================
   // REMOVE FILE

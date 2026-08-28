@@ -406,215 +406,234 @@ class DocumentUploadView(APIView):
 # BULK IMPORT FROM DOCUMENT
 # ============================================================
 
-class BulkEntertainmentImportView(
-    APIView
-):
+class BulkEntertainmentImportView(APIView):
 
     permission_classes = [
         IsAuthenticated
     ]
 
-    def post(
-        self,
-        request,
-        *args,
-        **kwargs
-    ):
+    def post(self, request, *args, **kwargs):
 
-        # ----------------------------------------------------
-        # GET CATEGORY
-        # ----------------------------------------------------
+        try:
+            # ------------------------------------------------
+            # GET CATEGORY
+            # ------------------------------------------------
 
-        category = request.data.get(
-            'category'
-        )
+            category = request.data.get('category')
 
-        # ----------------------------------------------------
-        # GET NAMES
-        # ----------------------------------------------------
+            valid_categories = {
+                'Movie',
+                'Series',
+                'Anime'
+            }
 
-        names = request.data.get(
-            'names',
-            []
-        )
-
-        # ----------------------------------------------------
-        # VALIDATE CATEGORY
-        # ----------------------------------------------------
-
-        valid_categories = {
-            'Movie',
-            'Series',
-            'Anime'
-        }
-
-        if category not in valid_categories:
-
-            return Response(
-                {
-                    'error':
-                        'Invalid category. '
-                        'Choose Movie, Series, or Anime.'
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # ----------------------------------------------------
-        # VALIDATE NAMES
-        # ----------------------------------------------------
-
-        if not isinstance(names, list):
-
-            return Response(
-                {
-                    'error':
-                        'names must be an array.'
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # ----------------------------------------------------
-        # CLEAN + DEDUPLICATE FILE NAMES
-        # ----------------------------------------------------
-
-        unique_names = []
-
-        seen = set()
-
-        for name in names:
-
-            if name is None:
-                continue
-
-            clean_name = str(name).strip()
-
-            if not clean_name:
-                continue
-
-            normalized = (
-                clean_name.casefold()
-            )
-
-            if normalized in seen:
-                continue
-
-            seen.add(normalized)
-
-            unique_names.append(
-                clean_name
-            )
-
-        # ----------------------------------------------------
-        # CHECK EXISTING DATABASE ITEMS
-        # ----------------------------------------------------
-
-        existing_items = (
-            Entertainment.objects
-            .filter(
-                user=request.user,
-                category=category
-            )
-        )
-
-        existing_map = {
-            item.title.casefold():
-                item.title
-            for item in existing_items
-        }
-
-        # ----------------------------------------------------
-        # SEPARATE DUPLICATES
-        # ----------------------------------------------------
-
-        duplicates = []
-
-        new_names = []
-
-        for name in unique_names:
-
-            normalized = name.casefold()
-
-            if normalized in existing_map:
-
-                duplicates.append(
-                    existing_map[normalized]
+            if category not in valid_categories:
+                return Response(
+                    {
+                        'error':
+                            'Invalid category. '
+                            'Choose Movie, Series, or Anime.'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
                 )
 
-            else:
+            # ------------------------------------------------
+            # GET NAMES
+            # ------------------------------------------------
 
-                new_names.append(name)
+            names = request.data.get('names', [])
 
-        # ----------------------------------------------------
-        # CREATE NEW ITEMS
-        # ----------------------------------------------------
+            if not isinstance(names, list):
+                return Response(
+                    {
+                        'error':
+                            'names must be an array.'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        added = []
+            # ------------------------------------------------
+            # CLEAN + DEDUPLICATE
+            # ------------------------------------------------
 
-        failed = []
+            unique_names = []
+            seen = set()
 
-        for name in new_names:
+            for name in names:
 
-            try:
+                if name is None:
+                    continue
 
-                item = Entertainment.objects.create(
+                clean_name = str(name).strip()
+
+                if not clean_name:
+                    continue
+
+                # Protect database title length
+                clean_name = clean_name[:255]
+
+                normalized = clean_name.casefold()
+
+                if normalized in seen:
+                    continue
+
+                seen.add(normalized)
+                unique_names.append(clean_name)
+
+            if not unique_names:
+                return Response(
+                    {
+                        'error':
+                            'No valid names were provided.'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # ------------------------------------------------
+            # GET EXISTING ITEMS
+            # ------------------------------------------------
+
+            existing_items = (
+                Entertainment.objects
+                .filter(
                     user=request.user,
-                    title=name,
-                    category=category,
-                    status='New'
+                    category=category
                 )
+            )
 
-                added.append({
-                    'id': item.id,
-                    'title': item.title
-                })
+            existing_map = {}
 
-            except IntegrityError:
+            for item in existing_items:
 
-                # This protects against a race condition where
-                # another request creates the same item between
-                # our duplicate check and database insertion.
+                if item.title:
+                    existing_map[
+                        item.title.strip().casefold()
+                    ] = item.title
 
-                duplicates.append(name)
+            # ------------------------------------------------
+            # SEPARATE DUPLICATES
+            # ------------------------------------------------
 
-        # ----------------------------------------------------
-        # RESPONSE
-        # ----------------------------------------------------
+            duplicates = []
+            new_names = []
 
-        return Response(
-            {
-                'message':
-                    'Import completed.',
+            for name in unique_names:
 
-                'category':
-                    category,
+                normalized = name.casefold()
 
-                'added':
-                    added,
+                if normalized in existing_map:
 
-                'added_count':
-                    len(added),
+                    duplicates.append(
+                        existing_map[normalized]
+                    )
 
-                'duplicates':
-                    duplicates,
+                else:
 
-                'duplicate_count':
-                    len(duplicates),
+                    new_names.append(name)
 
-                'failed':
-                    failed,
+            # ------------------------------------------------
+            # CREATE NEW ITEMS
+            # ------------------------------------------------
 
-                'failed_count':
-                    len(failed),
+            added = []
+            failed = []
 
-                'total_received':
-                    len(names),
+            for name in new_names:
 
-                'unique_received':
-                    len(unique_names)
-            },
-            status=status.HTTP_200_OK
-        )
+                try:
 
+                    item = Entertainment.objects.create(
+                        user=request.user,
+                        title=name,
+                        category=category,
+                        status='New'
+                    )
+
+                    # IMPORTANT:
+                    # Convert MongoDB ObjectId to string
+                    # before returning JSON.
+
+                    added.append(
+                        {
+                            'id': str(item.id),
+                            'title': item.title
+                        }
+                    )
+
+                except IntegrityError:
+
+                    duplicates.append(name)
+
+                except Exception as error:
+
+                    failed.append(
+                        {
+                            'title': name,
+                            'error': str(error)
+                        }
+                    )
+
+            # ------------------------------------------------
+            # RESPONSE
+            # ------------------------------------------------
+
+            return Response(
+                {
+                    'message':
+                        'Import completed.',
+
+                    'category':
+                        category,
+
+                    'added':
+                        added,
+
+                    'added_count':
+                        len(added),
+
+                    'duplicates':
+                        duplicates,
+
+                    'duplicate_count':
+                        len(duplicates),
+
+                    'failed':
+                        failed,
+
+                    'failed_count':
+                        len(failed),
+
+                    'total_received':
+                        len(names),
+
+                    'unique_received':
+                        len(unique_names)
+                },
+                status=status.HTTP_200_OK
+            )
+
+        except Exception as error:
+
+            # ------------------------------------------------
+            # UNEXPECTED ERROR
+            # ------------------------------------------------
+
+            import traceback
+
+            print(
+                'BULK IMPORT ERROR:',
+                str(error)
+            )
+
+            traceback.print_exc()
+
+            return Response(
+                {
+                    'error':
+                        f'Bulk import failed: {str(error)}'
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 # ============================================================
 # DASHBOARD STATS

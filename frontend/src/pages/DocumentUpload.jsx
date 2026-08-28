@@ -45,6 +45,8 @@ const DocumentUpload = () => {
 
   const [uploading, setUploading] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [processingMessage, setProcessingMessage] =
+  useState('');
 
   const [result, setResult] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);
@@ -111,24 +113,25 @@ const DocumentUpload = () => {
   // =========================================================
 
   const handleUpload = async () => {
-  if (!file) {
-    setResult({
-      success: false,
-      error: 'Please select a file first.',
-    });
-    return;
-  }
+  if (!file) return;
 
   setUploading(true);
   setResult(null);
   setAddResult(null);
   setSelectedCategory(null);
 
+  setProcessingMessage(
+    `Processing "${file.name}". Extraction time depends on the file size and format. Please wait...`
+  );
+
   const formData = new FormData();
   formData.append('file', file);
 
   try {
-    const response = await api.post('upload/', formData);
+    const response = await api.post(
+      'upload/',
+      formData
+    );
 
     setResult({
       success: true,
@@ -137,6 +140,8 @@ const DocumentUpload = () => {
       documentId: response.data.document_id || null,
     });
 
+    setProcessingMessage('');
+
     setFile(null);
 
     if (inputRef.current) {
@@ -144,40 +149,20 @@ const DocumentUpload = () => {
     }
 
   } catch (error) {
-    console.error('Document upload error:', error);
 
-    console.error('Status:', error.response?.status);
-    console.error('Response:', error.response?.data);
+    console.error(
+      'Document upload error:',
+      error
+    );
 
-    const data = error.response?.data;
-
-    let message = 'Upload failed. Please try again.';
-
-    if (typeof data === 'string') {
-      message = data;
-    } else if (data?.detail) {
-      message = data.detail;
-    } else if (data?.error) {
-      message = data.error;
-    } else if (data?.file) {
-      message = Array.isArray(data.file)
-        ? data.file.join(', ')
-        : String(data.file);
-    } else if (data) {
-      message = Object.entries(data)
-        .map(([key, value]) => {
-          const text = Array.isArray(value)
-            ? value.join(', ')
-            : String(value);
-
-          return `${key}: ${text}`;
-        })
-        .join(' | ');
-    }
+    setProcessingMessage('');
 
     setResult({
       success: false,
-      error: message,
+      error:
+        error.response?.data?.error ||
+        error.response?.data?.detail ||
+        'Upload and extraction failed. Please try again.',
     });
 
   } finally {
@@ -582,6 +567,64 @@ const DocumentUpload = () => {
           )}
         </motion.div>
 
+        <AnimatePresence>
+  {uploading && (
+    <motion.div
+      initial={{
+        opacity: 0,
+        y: 8
+      }}
+      animate={{
+        opacity: 1,
+        y: 0
+      }}
+      exit={{
+        opacity: 0,
+        y: -8
+      }}
+      className="
+        rounded-xl
+        border
+        border-primary/20
+        bg-primary/5
+        p-4
+        text-sm
+        text-gray-300
+      "
+    >
+      <div className="flex items-start gap-3">
+
+        <Loader2
+          className="
+            w-5
+            h-5
+            text-primary
+            animate-spin
+            shrink-0
+            mt-0.5
+          "
+        />
+
+        <div>
+
+          <p className="text-white font-medium">
+            Extracting file content...
+          </p>
+
+          <p className="text-gray-400 mt-1 leading-relaxed">
+            Extraction time depends on the uploaded
+            file size, number of pages, and file format.
+            Large files may take longer. Please keep
+            this page open until processing finishes.
+          </p>
+
+        </div>
+
+      </div>
+    </motion.div>
+  )}
+</AnimatePresence>
+
         {/* =====================================================
             UPLOAD BUTTON
         ====================================================== */}
@@ -928,7 +971,42 @@ const DocumentUpload = () => {
                           </motion.div>
                         )}
                       </AnimatePresence>
-
+                      <AnimatePresence>
+  {selectedCategory && !adding && (
+    <motion.div
+      initial={{
+        opacity: 0,
+        y: -5
+      }}
+      animate={{
+        opacity: 1,
+        y: 0
+      }}
+      exit={{
+        opacity: 0,
+        y: -5
+      }}
+      className="
+        mt-4
+        px-4
+        py-3
+        rounded-xl
+        bg-blue-500/5
+        border
+        border-blue-500/10
+      "
+    >
+      <p className="text-gray-300 text-sm">
+        <span className="text-blue-400 font-medium">
+          Import time notice:
+        </span>{' '}
+        Adding a large number of items may take some
+        time. PlutoVault checks existing items and
+        skips duplicates automatically.
+      </p>
+    </motion.div>
+  )}
+</AnimatePresence>
                       {/* ADD BUTTON */}
 
                       <AnimatePresence>
@@ -975,9 +1053,11 @@ const DocumentUpload = () => {
                             >
                               {adding ? (
                                 <>
-                                  <Loader2 className="w-5 h-5 animate-spin" />
-                                  Importing...
-                                </>
+  <Loader2 className="w-5 h-5 animate-spin" />
+
+  Importing {getCleanNames().length} items...
+
+</>
                               ) : (
                                 <>
                                   <Plus className="w-5 h-5" />

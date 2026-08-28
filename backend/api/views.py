@@ -35,7 +35,6 @@ from .serializers import (
     UserSerializer,
     CustomTokenObtainPairSerializer,
     EntertainmentSerializer,
-    UploadedDocumentSerializer
 )
 
 import pymupdf
@@ -165,52 +164,92 @@ class EntertainmentViewSet(
 # ============================================================
 
 class DocumentUploadView(APIView):
-
-    permission_classes = [
-        IsAuthenticated
-    ]
-
-    parser_classes = (
-        MultiPartParser,
-        FormParser
-    )
-
-    # --------------------------------------------------------
-    # CLEAN LINES
-    # --------------------------------------------------------
+    permission_classes = [IsAuthenticated]
+    parser_classes = (MultiPartParser, FormParser)
 
     @staticmethod
     def _clean_lines(lines):
+        return [
+            str(line).strip()
+            for line in lines
+            if line is not None and str(line).strip()
+        ]
 
-        cleaned = []
+    def _extract_lines(self, file_path, ext):
+        if ext == '.pdf':
+            doc = pymupdf.open(file_path)
 
-        for line in lines:
+            try:
+                return self._clean_lines(
+                    line
+                    for page in doc
+                    for line in page.get_text().splitlines()
+                )
+            finally:
+                doc.close()
 
-            if line is None:
-                continue
+        if ext == '.txt':
+            with open(
+                file_path,
+                'r',
+                encoding='utf-8',
+                errors='replace'
+            ) as file:
+                return self._clean_lines(
+                    file.read().splitlines()
+                )
 
-            line = str(line).strip()
+        if ext == '.docx':
+            document = Document(file_path)
 
-            if not line:
-                continue
+            lines = []
 
-            cleaned.append(line)
+            for paragraph in document.paragraphs:
+                lines.extend(
+                    paragraph.text.splitlines()
+                )
 
-        return cleaned
+            for table in document.tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        lines.append(cell.text)
 
-    # --------------------------------------------------------
-    # REMOVE DUPLICATES FROM EXTRACTED FILE
-    # --------------------------------------------------------
+            return self._clean_lines(lines)
+
+        if ext in {'.xlsx', '.xlsm'}:
+            workbook = load_workbook(
+                file_path,
+                read_only=True,
+                data_only=True
+            )
+
+            try:
+                values = []
+
+                for sheet in workbook.worksheets:
+                    for row in sheet.iter_rows(
+                        values_only=True
+                    ):
+                        for value in row:
+                            if value is not None:
+                                values.append(str(value))
+
+                return self._clean_lines(values)
+
+            finally:
+                workbook.close()
+
+        raise ValueError(
+            'Unsupported file format. '
+            'Only PDF, TXT, DOCX, XLSX, and XLSM are allowed.'
+        )
 
     @staticmethod
-    def _remove_duplicate_names(names):
-
+    def _remove_duplicates(names):
         unique_names = []
-
         seen = set()
 
         for name in names:
-
             clean_name = str(name).strip()
 
             if not clean_name:
@@ -222,245 +261,146 @@ class DocumentUploadView(APIView):
                 continue
 
             seen.add(normalized)
-
             unique_names.append(clean_name)
 
         return unique_names
 
-    # --------------------------------------------------------
-    # EXTRACT LINES
-    # --------------------------------------------------------
+    def post(self, request, *args, **kwargs):
 
-    def _extract_lines(
-        self,
-        file_path,
-        ext
-    ):
+        uploaded_file = request.FILES.get('file')
 
-        # ----------------------------------------------------
-        # PDF
-        # ----------------------------------------------------
-
-        if ext == '.pdf':
-
-            doc = pymupdf.open(
-                file_path
-            )
-
-            try:
-
-                lines = (
-                    line
-                    for page in doc
-                    for line in (
-                        page.get_text()
-                        .splitlines()
-                    )
-                )
-
-                return self._clean_lines(
-                    lines
-                )
-
-            finally:
-
-                doc.close()
-
-        # ----------------------------------------------------
-        # TXT
-        # ----------------------------------------------------
-
-        if ext == '.txt':
-
-            with open(
-                file_path,
-                'r',
-                encoding='utf-8'
-            ) as file:
-
-                return self._clean_lines(
-                    file.read().splitlines()
-                )
-
-        # ----------------------------------------------------
-        # DOCX
-        # ----------------------------------------------------
-
-        if ext == '.docx':
-
-            document = Document(
-                file_path
-            )
-
-            lines = []
-
-            for paragraph in document.paragraphs:
-
-                lines.extend(
-                    paragraph.text.splitlines()
-                )
-
-            for table in document.tables:
-
-                for row in table.rows:
-
-                    for cell in row.cells:
-
-                        lines.append(
-                            cell.text
-                        )
-
-            return self._clean_lines(
-                lines
-            )
-
-        # ----------------------------------------------------
-        # XLSX / XLSM
-        # ----------------------------------------------------
-
-        if ext in {
-            '.xlsx',
-            '.xlsm'
-        }:
-
-            workbook = load_workbook(
-                file_path,
-                read_only=True,
-                data_only=True
-            )
-
-            try:
-
-                values = []
-
-                for sheet in workbook.worksheets:
-
-                    for row in sheet.iter_rows(
-                        values_only=True
-                    ):
-
-                        for value in row:
-
-                            if value is not None:
-
-                                values.append(
-                                    str(value)
-                                )
-
-                return self._clean_lines(
-                    values
-                )
-
-            finally:
-
-                workbook.close()
-
-        raise ValueError(
-            'Unsupported file format. '
-            'Only PDF, TXT, DOCX, XLSX, '
-            'and XLSM are allowed.'
-        )
-
-    # --------------------------------------------------------
-    # POST
-    # --------------------------------------------------------
-
-    def post(
-        self,
-        request,
-        *args,
-        **kwargs
-    ):
-
-        serializer = UploadedDocumentSerializer(
-            data=request.data
-        )
-
-        # ----------------------------------------------------
-        # VALIDATE FILE
-        # ----------------------------------------------------
-
-        if not serializer.is_valid():
-
+        if not uploaded_file:
             return Response(
-                serializer.errors,
+                {
+                    'error': 'No file was uploaded.'
+                },
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # ----------------------------------------------------
-        # SAVE DOCUMENT
-        # ----------------------------------------------------
+        filename = uploaded_file.name
+        ext = os.path.splitext(filename)[1].lower()
 
-        document = serializer.save(
-            user=request.user
-        )
+        allowed_extensions = {
+            '.pdf',
+            '.txt',
+            '.docx',
+            '.xlsx',
+            '.xlsm',
+        }
 
-        file_path = document.file.path
+        if ext not in allowed_extensions:
+            return Response(
+                {
+                    'error': (
+                        'Unsupported file format. '
+                        'Only PDF, TXT, DOCX, XLSX, '
+                        'and XLSM are allowed.'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
-        ext = os.path.splitext(
-            file_path
-        )[1].lower()
-
-        # ----------------------------------------------------
-        # EXTRACT
-        # ----------------------------------------------------
+        temp_path = None
 
         try:
+            # --------------------------------------------------
+            # CREATE TEMPORARY FILE
+            # --------------------------------------------------
 
-            extracted_names = (
-                self._extract_lines(
-                    file_path,
-                    ext
-                )
+            import tempfile
+
+            suffix = ext or '.tmp'
+
+            with tempfile.NamedTemporaryFile(
+                delete=False,
+                suffix=suffix
+            ) as temp_file:
+
+                for chunk in uploaded_file.chunks():
+                    temp_file.write(chunk)
+
+                temp_path = temp_file.name
+
+            # --------------------------------------------------
+            # EXTRACT CONTENT
+            # --------------------------------------------------
+
+            extracted_names = self._extract_lines(
+                temp_path,
+                ext
+            )
+
+            # --------------------------------------------------
+            # REMOVE DUPLICATES
+            # --------------------------------------------------
+
+            unique_names = self._remove_duplicates(
+                extracted_names
+            )
+
+            # --------------------------------------------------
+            # RESPONSE
+            # --------------------------------------------------
+
+            return Response(
+                {
+                    'message':
+                        'File uploaded and processed successfully',
+
+                    'filename':
+                        filename,
+
+                    'extracted_text':
+                        '\n'.join(unique_names),
+
+                    'extracted_names':
+                        unique_names,
+
+                    'total_extracted':
+                        len(extracted_names),
+
+                    'unique_extracted':
+                        len(unique_names),
+                },
+                status=status.HTTP_201_CREATED
             )
 
         except Exception as error:
 
+            import traceback
+
+            print(
+                'DOCUMENT UPLOAD ERROR:',
+                str(error)
+            )
+
+            traceback.print_exc()
+
             return Response(
                 {
                     'error':
-                        f'Failed to extract text: {str(error)}'
+                        f'Failed to process file: {str(error)}'
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-        # ----------------------------------------------------
-        # REMOVE DUPLICATES INSIDE FILE
-        # ----------------------------------------------------
+        finally:
 
-        unique_names = (
-            self._remove_duplicate_names(
-                extracted_names
-            )
-        )
+            # --------------------------------------------------
+            # CLEAN TEMP FILE
+            # --------------------------------------------------
 
-        # ----------------------------------------------------
-        # RESPONSE
-        # ----------------------------------------------------
+            if temp_path and os.path.exists(temp_path):
 
-        return Response(
-            {
-                'message':
-                    'File uploaded and processed successfully',
+                try:
+                    os.remove(temp_path)
 
-                'document_id':
-                    document.id,
+                except Exception as cleanup_error:
 
-                'extracted_text':
-                    '\n'.join(unique_names),
-
-                'extracted_names':
-                    unique_names,
-
-                'total_extracted':
-                    len(extracted_names),
-
-                'unique_extracted':
-                    len(unique_names)
-            },
-            status=status.HTTP_201_CREATED
-        )
-
+                    print(
+                        'TEMP FILE CLEANUP ERROR:',
+                        str(cleanup_error)
+                    )
 
 # ============================================================
 # BULK IMPORT FROM DOCUMENT

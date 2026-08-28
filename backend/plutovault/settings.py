@@ -27,7 +27,7 @@ SECRET_KEY = os.getenv(
     "django-insecure-development-only-change-this",
 )
 
-DEBUG = os.getenv("DEBUG", "False").lower() == "false"
+DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
 
 ALLOWED_HOSTS = [
